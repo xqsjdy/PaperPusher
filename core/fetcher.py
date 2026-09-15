@@ -1,19 +1,37 @@
 import urllib.parse
 import xml.etree.ElementTree as ET
 import requests
+import time
+
+class RateLimitedError(Exception):
+    """arXiv 返回 429 请求过于频繁时抛出"""
 
 
 def fetch_english_papers(keyword, count):
     papers = []
-    try:
-        encoded = urllib.parse.quote(keyword)
-        url = f"https://export.arxiv.org/api/query?search_query=all:{encoded}&start=0&max_results={count}&sortBy=relevance&sortOrder=descending"
-        print(f"[抓取] 请求: {url}")
-        response = requests.get(url, timeout=20, headers={'User-Agent': 'Mozilla/5.0'})
-        if response.status_code != 200:
-            print(f"[抓取] 状态码异常: {response.status_code}")
-            return []
+    encoded = urllib.parse.quote(keyword)
+    url = f"https://export.arxiv.org/api/query?search_query=all:{encoded}&start=0&max_results={count}&sortBy=relevance&sortOrder=descending"
+    print(f"[抓取] 请求: {url}")
 
+    max_retry = 3
+    wait_seconds = 5
+    response = None
+    for attempt in range(1, max_retry + 1):
+        response = requests.get(url, timeout=20, headers={'User-Agent': 'Mozilla/5.0'})
+        if response.status_code == 429:
+            print(f"[抓取] 429 限流，第 {attempt}/{max_retry} 次，等待 {wait_seconds} 秒后重试...")
+            time.sleep(wait_seconds)
+            continue
+        break
+
+    if response.status_code == 429:
+        raise RateLimitedError("请求过于频繁，请稍后再试")
+
+    if response.status_code != 200:
+        print(f"[抓取] 状态码异常: {response.status_code}")
+        return []
+
+    try:
         root = ET.fromstring(response.content)
         ns = {'atom': 'http://www.w3.org/2005/Atom'}
         entries = root.findall('atom:entry', ns)
@@ -38,5 +56,6 @@ def fetch_english_papers(keyword, count):
             })
         print(f"[抓取] 成功抽取 {len(papers)} 篇")
     except Exception as e:
-        print(f"[抓取] 失败: {e}")
+        print(f"[抓取] 解析失败: {e}")
+        return []
     return papers

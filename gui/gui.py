@@ -2,10 +2,11 @@ import customtkinter as ctk
 from tkinter import messagebox, simpledialog as tk, simpledialog
 import json
 import webbrowser
+import requests
 import threading
 import os
 from core.database import Database,DATA_DIR
-from core.fetcher import fetch_english_papers
+from core.fetcher import fetch_english_papers, RateLimitedError
 from core.config import load_config, save_config
 
 
@@ -290,8 +291,17 @@ class PaperPusherGUI:
                 self.master.after(0, lambda: self.render_papers(today_pushed))
             except Exception as e:
                 error_msg = str(e)
-                self.master.after(0, lambda: self.render_papers([]))
-                self.master.after(0, lambda: messagebox.showerror("抓取出错", error_msg))
+                if isinstance(e, RateLimitedError):
+                    self.master.after(0, lambda: self.render_papers([]))
+                    self.master.after(0, lambda: messagebox.showwarning(
+                        "请求频繁", "请求过于频繁，请稍后再试"))
+                elif isinstance(e, requests.exceptions.RequestException):
+                    self.master.after(0, lambda: self.render_papers([]))
+                    self.master.after(0, lambda: messagebox.showwarning(
+                        "网络错误", "网络未连接，请检查网络后重试"))
+                else:
+                    self.master.after(0, lambda: self.render_papers([]))
+                    self.master.after(0, lambda: messagebox.showerror("抓取出错", error_msg))
 
             finally:
                 db.conn.close()
